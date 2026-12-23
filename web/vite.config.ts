@@ -4,7 +4,9 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 const api = process.env.DALANG_API ?? 'http://127.0.0.1:3109';
 
-/** Writes Cloudflare's _headers file. The policy names the backend, so it depends on the settings. */
+/** Writes Cloudflare's _headers file. The policy names the backend, so it depends on the settings.
+ *  No long cache times: right after a deploy a missing file is answered with index.html, and a browser
+ *  must not keep that answer. */
 function headers(mode: string): Plugin {
   const backend = loadEnv(mode, process.cwd(), 'VITE_').VITE_API ?? '';
   const google = 'https://accounts.google.com/gsi/';
@@ -24,10 +26,6 @@ function headers(mode: string): Plugin {
   Permissions-Policy: camera=(), geolocation=(), microphone=(self)
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
-/art/*
-  Cache-Control: public, max-age=604800
 `,
       });
     },

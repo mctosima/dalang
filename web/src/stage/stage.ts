@@ -290,21 +290,21 @@ export class Stage {
 
   private arrange() {
     const n = this.seats.length;
-    if (!n) return;
     const { tall } = this.free;
     if (this.view !== 'opening' && this.view !== 'shadow') this.hang(tall ? LAMP_PHONE : LAMP_LIT);
     const opening = this.view === 'opening';
+    if (this.title) {
+      this.title.visible = opening;
+      this.title.position.set(0, tall ? 5.1 : 4.55, 0.3);
+      this.title.scale.set(tall ? -0.66 : -0.9, tall ? 0.66 : 0.9, 1);
+    }
+    if (!n) return;
     const rows = tall && n > 5 && !opening ? 2 : 1;
     const perRow = Math.ceil(n / rows);
     const front = this.seats.filter((s) => s.front);
     const rest = this.seats.filter((s) => !s.front);
     const span = tall ? 1.55 : 2;
     const wing = front.length ? (front.length * span) / 2 + 0.55 : 0;
-    if (this.title) {
-      this.title.visible = opening;
-      this.title.position.set(0, tall ? 5.1 : 4.55, 0.3);
-      this.title.scale.set(tall ? -0.66 : -0.9, tall ? 0.66 : 0.9, 1);
-    }
     this.seats.forEach((s, i) => {
       const row = rows === 2 && i < perRow ? 1 : 0; // the first ones stand on the upper trunk
       const k = rows === 2 ? (row ? i : i - perRow) : i;

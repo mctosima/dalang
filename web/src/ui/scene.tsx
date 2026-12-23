@@ -63,6 +63,12 @@ export function SceneCanvas() {
         set('ready');
       })
       .catch((e) => {
+        // a new version was published while this page was loading: start over, once
+        if (e instanceof TypeError && /import/i.test(e.message) && !sessionStorage.getItem('muat-ulang')) {
+          sessionStorage.setItem('muat-ulang', '1');
+          location.reload();
+          return;
+        }
         console.warn('3D stage not available', e);
         if (!gone) set('none');
       });
