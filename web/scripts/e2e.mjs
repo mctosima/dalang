@@ -33,9 +33,10 @@ const until = async (f, ms = 15000, gap = 150) => {
   return false;
 };
 
-async function person(name, size, { flat = false, still = false } = {}) {
+async function person(name, size, { flat = false, still = false, fresh = false } = {}) {
   const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: size.width < 600 ? 2 : 1, hasTouch: size.width < 600, isMobile: size.width < 600, permissions: ['microphone'], reducedMotion: still ? 'reduce' : 'no-preference' });
   if (flat) await ctx.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : get.call(this, kind, ...rest); }; });
+  if (!fresh) await ctx.addInitScript(() => localStorage.setItem('dalang-pembuka', '1')); // knows the game already
   const page = await ctx.newPage();
   page.on('console', (m) => m.type() === 'error' && !(flat && /WebGL/.test(m.text())) && !/401/.test(m.text()) && problems.push(`${name}: ${m.text().slice(0, 300)}`));
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
@@ -69,7 +70,7 @@ const google = async (p, path) => {
 };
 
 try {
-  const [a, b, c] = await Promise.all([person('Ayu', { width: 1440, height: 810 }), person('Budi', { width: 1280, height: 720 }, { flat: true }), person('Citra', { width: 390, height: 844 }, { still: true })]);
+  const [a, b, c] = await Promise.all([person('Ayu', { width: 1440, height: 810 }, { fresh: true }), person('Budi', { width: 1280, height: 720 }, { flat: true }), person('Citra', { width: 390, height: 844 }, { still: true })]);
   await login(a);
   await a.page.getByRole('button', { name: 'Buka meja baru' }).waitFor();
   await a.page.waitForTimeout(shots ? 3500 : 300);
@@ -77,6 +78,25 @@ try {
   await a.page.getByRole('button', { name: 'Buka meja baru' }).click();
   await a.page.waitForURL(/\/r\//);
   const code = a.page.url().split('/r/')[1];
+
+  // the first visit to a table opens with the intro, once
+  const next = (name) => a.page.getByRole('button', { name, exact: true }).click();
+  for (const [title, press] of [['Malam ini ada yang berkhianat', 'Mulai'], ['Tiga peran rahasia', 'Lanjut'], ['Lurah mengajukan Carik, semua memilih', 'Lanjut']]) {
+    await a.page.getByRole('heading', { name: title }).waitFor();
+    await next(press);
+  }
+  await next('Lakon terang');
+  await next('Buang lakon terang');
+  await a.page.getByText('satu-satunya lakon terang').waitFor();
+  await next('Lanjut');
+  await next('Lanjut');
+  check(await a.page.locator('dt', { hasText: 'Carik' }).locator('xpath=following-sibling::dd').innerText() === 'Chancellor', 'the intro ends with the words of Secret Hitler');
+  await next('Duduk di meja');
+  await a.page.getByText('Kode meja').first().waitFor();
+  check(await a.page.evaluate(() => localStorage.getItem('dalang-pembuka')) === '1', 'the intro is remembered');
+  check(await until(() => a.page.evaluate(() => import('/src/sound.ts').then((m) => m.playing())), 6000), 'the music plays after the first click');
+  await next('Musik latar');
+  check(!(await a.page.evaluate(() => import('/src/sound.ts').then((m) => m.playing()))), 'and stops at the press of a button');
   await Promise.all([google(b, 'r/' + code), login(c, 'r/' + code)]);
   for (const name of [/AI bersuara/, /AI bersuara/, /Bot penulis/, /Bot penulis/]) await a.page.getByRole('button', { name }).click();
   check(await a.page.getByRole('button', { name: /AI bersuara \(2 dari 2\)/ }).isDisabled(), 'only two AI players may speak');

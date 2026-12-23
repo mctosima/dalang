@@ -1,8 +1,20 @@
 import type { ReactNode } from 'react';
-import { POWER, ROLE } from '../text';
-import { Card } from './kit';
+import { POWER, ROLE, SAMA } from '../text';
+import { Card, cn } from './kit';
 
 const H = ({ children }: { children: ReactNode }) => <h3 className="mt-7 mb-2 text-xl text-api">{children}</h3>;
+
+/** Which word stands for which in Secret Hitler. */
+export const Kamus = ({ className }: { className?: string }) => (
+  <dl className={cn('gap-x-8 sm:columns-2', className)}>
+    {SAMA.map(([ours, theirs]) => (
+      <div key={ours} className="flex break-inside-avoid items-baseline justify-between gap-3 border-b border-garis py-1.5 leading-tight">
+        <dt className="font-bold">{ours}</dt>
+        <dd className="text-right text-abu" translate="no">{theirs}</dd>
+      </div>
+    ))}
+  </dl>
+);
 
 export function Rules() {
   return (
@@ -11,6 +23,8 @@ export function Rules() {
         Cara main DALANG sama persis dengan permainan papan Secret Hitler: jumlah peran, isi tumpukan, urutan babak, kuasa, dan
         syarat menangnya tidak diubah. Yang berbeda hanya dunianya, yaitu malam pertunjukan wayang.
       </p>
+      <H>Padanan istilah di Secret Hitler</H>
+      <Kamus />
       <H>Tiga peran</H>
       <ul className="grid gap-4 sm:grid-cols-3">
         {(['abdi', 'bayang', 'dalang'] as const).map((r) => (
@@ -18,6 +32,7 @@ export function Rules() {
             <Card art={r} className="w-20 shrink-0 sm:w-full" />
             <div>
               <p className="mt-1 font-judul text-lg">{ROLE[r].name}</p>
+              <p className="text-sm">Di Secret Hitler: <span translate="no">{ROLE[r].asal}</span></p>
               <p className="text-abu">{ROLE[r].goal}</p>
             </div>
           </li>

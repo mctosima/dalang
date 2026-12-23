@@ -1,19 +1,20 @@
 import { Check, Copy, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Snap, Table } from '../net/table';
 import type { Level, Speed } from '../net/types';
 import type { Voice } from '../net/voice';
+import { setMood } from '../sound';
 import { LEVEL, SPEED } from '../text';
 import { Button, Choice, Face, IconButton } from './kit';
 import { Puppets } from './Home';
-import { Menu, Plates, useUnread, VoiceControls, type Tag } from './Room';
+import { Menu, MusicButton, Plates, useUnread, VoiceControls, type Tag } from './Room';
 import { useInset, useScene } from './scene';
 import { Chat, Panel } from './Side';
 import { useWide } from './Room';
 
 const LEVELS = Object.entries(LEVEL) as [Level, string][];
 
-export function Lobby({ snap, table, voice, level }: { snap: Snap; table: Table; voice: Voice; level: (id: string) => number }) {
+export function Lobby({ snap, table, voice, level, onIntro }: { snap: Snap; table: Table; voice: Voice; level: (id: string) => number; onIntro: () => void }) {
   const s = snap.state!;
   const wide = useWide();
   const panel = useRef<HTMLElement>(null);
@@ -26,6 +27,7 @@ export function Lobby({ snap, table, voice, level }: { snap: Snap; table: Table;
   const voiced = s.seats.filter((p) => p.voice).length;
   const missing = Math.max(0, 5 - s.seats.length);
   const full = s.seats.length >= 10;
+  useEffect(() => setMood(0), []);
   useInset(panel, wide ? 'right' : 'bottom', true, wide ? 0 : 44);
   useScene({ seats: s.seats.map(({ id, puppet }) => ({ id, puppet })), view: 'lit', focus: '', bright: 0, dark: 0 }, level);
 
@@ -100,7 +102,7 @@ export function Lobby({ snap, table, voice, level }: { snap: Snap; table: Table;
     <main>
       <h1 className="sr-only">Meja {s.code}</h1>
       <Plates snap={snap} level={level} tags={tags} />
-      <div className="aman-atas aman-sisi fixed top-0 left-0 z-10"><div className="flex items-center gap-1 rounded-kulit bg-kayu"><VoiceControls voice={voice} /><Menu s={s} table={table} /></div></div>
+      <div className="aman-atas aman-sisi fixed top-0 left-0 z-10"><div className="flex items-center gap-1 rounded-kulit bg-kayu"><VoiceControls voice={voice} /><Menu s={s} table={table} onIntro={onIntro} /><MusicButton /></div></div>
       <aside ref={panel} className="fixed z-10 border-garis bg-kayu max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[56dvh] max-lg:border-t lg:inset-y-0 lg:right-0 lg:w-96 lg:border-l">
         <Panel value={tab} onChange={setTab} tabs={[['meja', 'Meja', table_], ['obrolan', unread ? `Obrolan (${unread})` : 'Obrolan', <Chat key="c" snap={snap} table={table} />]]} />
       </aside>

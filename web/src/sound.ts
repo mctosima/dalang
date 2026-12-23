@@ -1,6 +1,8 @@
 // Everything you hear except the other players: lines of the AI players, effects and music.
 // The instruments are synthesised here, so there are no recordings to load or to license.
 
+import { Gamelan } from './music';
+
 let ctx: AudioContext | undefined;
 let master: GainNode;
 /** The page's only audio context. 48 kHz because the voice relay speaks Opus at that rate. */
@@ -10,6 +12,7 @@ export function audio(): AudioContext {
     const limit = ctx.createDynamicsCompressor();
     master = ctx.createGain();
     master.connect(limit).connect(ctx.destination);
+    ctx.onstatechange = music;
   }
   return ctx;
 }
@@ -25,15 +28,19 @@ export interface Prefs {
   speech: boolean;
   effects: boolean;
   music: boolean;
+  /** of the music, 0 to 1 */
+  volume: number;
 }
 const saved = (() => {
   try {
-    return JSON.parse(localStorage.getItem('suara') ?? '{}') as Partial<Prefs>;
+    const { v, ...p } = JSON.parse(localStorage.getItem('suara') ?? '{}') as Partial<Prefs> & { v?: number };
+    if (v !== 2) delete p.music; // music used to be off for everybody, so that was no choice
+    return p as Partial<Prefs>;
   } catch {
     return {};
   }
 })();
-let prefs: Prefs = { speech: true, effects: true, music: false, ...saved };
+let prefs: Prefs = { speech: true, effects: true, music: true, volume: 0.6, ...saved };
 const subs = new Set<() => void>();
 export const sound = {
   subscribe: (f: () => void) => (subs.add(f), () => void subs.delete(f)),
@@ -41,7 +48,7 @@ export const sound = {
   set(p: Partial<Prefs>) {
     prefs = { ...prefs, ...p };
     try {
-      localStorage.setItem('suara', JSON.stringify(prefs));
+      localStorage.setItem('suara', JSON.stringify({ ...prefs, v: 2 }));
     } catch {
       /* private window: the choice lasts until the page closes */
     }
@@ -127,36 +134,28 @@ export function effect(kind: Effect) {
   }
 }
 
-// ---------- music: a slow piece that never repeats exactly ----------
+// ---------- music ----------
 
-let mood = 0; // 0 calm, 1 dark
-let playing = 0;
-let beat = 0;
-let line = 5;
-export const setMood = (dark: number) => void (mood = dark);
-function music() {
-  clearInterval(playing);
-  playing = 0;
-  if (!prefs.music) return;
-  let next = audio().currentTime + 0.1;
-  playing = window.setInterval(() => {
-    if (document.hidden || audio().state !== 'running') {
-      next = audio().currentTime + 0.1;
-      return;
-    }
-    while (next < audio().currentTime + 0.6) {
-      const base = 293 - mood * 60;
-      line = Math.max(0, Math.min(9, line + [-2, -1, -1, 1, 1, 2, 0][Math.floor(Math.random() * 7)]));
-      if (beat % 16 === 0) gong(base / 4, next, 0.16);
-      else if (beat % 8 === 0) gong(base / 2, next, 0.07);
-      if (Math.random() > mood * 0.4) saron(note(line, base), next, 0.035);
-      if (beat % 2 && Math.random() < 0.6) saron(note(line + 5, base), next + 0.24, 0.014);
-      beat++;
-      next += 0.62 + mood * 0.22;
-    }
-  }, 200);
+let gamelan: Gamelan | undefined;
+let mood = 0;
+let others = () => false;
+/** 0 calm to 1 dark */
+export function setMood(dark: number) {
+  mood = dark;
+  if (gamelan) gamelan.mood = dark;
 }
-addEventListener('pointerdown', () => prefs.music && !playing && music(), { once: true });
+/** Lets the music step back while somebody speaks in the voice chat. */
+export const heed = (f: () => boolean) => void (others = f);
+/** Browsers allow sound only after the first click or key; until then this waits. */
+export const playing = () => !!gamelan?.running;
+function music() {
+  if (!prefs.music || ctx?.state !== 'running') return gamelan?.stop();
+  gamelan ??= new Gamelan(ctx, master);
+  gamelan.mood = mood;
+  gamelan.volume = prefs.volume;
+  gamelan.talking = () => !!now || others();
+  gamelan.start();
+}
 
 // ---------- lines of the AI players ----------
 

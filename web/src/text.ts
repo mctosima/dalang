@@ -1,9 +1,10 @@
 import type { Claim, Level, PowerKind, Role, Side, Speed, View } from './net/types';
 
-export const ROLE: Record<Role, { name: string; side: Side; goal: string }> = {
-  abdi: { name: 'Abdi', side: 'terang', goal: 'Tampilkan lima lakon terang, atau padamkan Sang Dalang. Anda tidak tahu siapa kawan dan siapa Bayang.' },
-  bayang: { name: 'Bayang', side: 'gelap', goal: 'Loloskan enam lakon gelap, atau jadikan Sang Dalang terpilih sebagai Carik setelah tiga lakon gelap. Jangan sampai ketahuan.' },
-  dalang: { name: 'Sang Dalang', side: 'gelap', goal: 'Anda memimpin Bayang. Tampillah seperti Abdi paling jujur, lalu terpilihlah sebagai Carik setelah tiga lakon gelap.' },
+/** `asal` is the name in Secret Hitler. */
+export const ROLE: Record<Role, { name: string; asal: string; side: Side; goal: string }> = {
+  abdi: { name: 'Abdi', asal: 'Liberal', side: 'terang', goal: 'Tampilkan lima lakon terang, atau padamkan Sang Dalang. Anda tidak tahu siapa kawan dan siapa Bayang.' },
+  bayang: { name: 'Bayang', asal: 'Fascist', side: 'gelap', goal: 'Loloskan enam lakon gelap, atau jadikan Sang Dalang terpilih sebagai Carik setelah tiga lakon gelap. Jangan sampai ketahuan.' },
+  dalang: { name: 'Sang Dalang', asal: 'Hitler', side: 'gelap', goal: 'Anda memimpin Bayang. Tampillah seperti Abdi paling jujur, lalu terpilihlah sebagai Carik setelah tiga lakon gelap.' },
 };
 export const POWER: Record<Exclude<PowerKind, ''>, { name: string; does: string }> = {
   intip: { name: 'Intip', does: 'Lurah melihat tiga lakon berikutnya.' },
@@ -11,6 +12,23 @@ export const POWER: Record<Exclude<PowerKind, ''>, { name: string; does: string 
   tunjuk: { name: 'Tunjuk', does: 'Lurah menunjuk Lurah berikutnya.' },
   padam: { name: 'Padamkan', does: 'Lurah memadamkan seorang pemain.' },
 };
+/** The words of this game next to those of Secret Hitler. */
+export const SAMA: [ours: string, theirs: string][] = [
+  ['Abdi', 'Liberal'],
+  ['Bayang', 'Fascist'],
+  ['Sang Dalang', 'Hitler'],
+  ['Lurah', 'President'],
+  ['Carik', 'Chancellor'],
+  ['Setuju, tolak', 'Ja!, Nein!'],
+  ['Lakon terang', 'Liberal policy'],
+  ['Lakon gelap', 'Fascist policy'],
+  ['Goro-goro', 'Tiga pemilihan gagal'],
+  ['Intip', 'Policy peek'],
+  ['Terawang', 'Investigate loyalty'],
+  ['Tunjuk', 'Special election'],
+  ['Padamkan', 'Execution'],
+  ['Batal keduanya', 'Veto'],
+];
 export const LEVEL: Record<Level, string> = { mudah: 'Mudah', sedang: 'Sedang', sulit: 'Sulit' };
 export const SPEED: Record<Speed, [name: string, hint: string]> = {
   kilat: ['Kilat', 'waktu berpikir setengahnya'],

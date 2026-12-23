@@ -1,11 +1,12 @@
 import { Switch } from '@base-ui/react/switch';
-import { Check, LogOut, MessageCircle, Mic, MicOff, PhoneOff, Settings2, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, LogOut, MessageCircle, Mic, MicOff, Music, PhoneOff, Settings2, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Table } from '../net/table';
 import type { ChatMsg, TableState } from '../net/types';
 import { Voice } from '../net/voice';
-import { effect, sound, speak, speakLocally, speechLevel } from '../sound';
+import { effect, heed, sound, speak, speakLocally, speechLevel } from '../sound';
 import { claimText } from '../text';
+import { Intro, introSeen } from './Intro';
 import { Button, cn, Confirm, IconButton, Modal } from './kit';
 import { Lobby } from './Lobby';
 import { Play } from './Play';
@@ -52,6 +53,12 @@ function Connected({ table, voice, go }: { table: Table; voice: Voice; go: (p: s
   const snap = useSyncExternalStore(table.subscribe, table.get);
   const level = useRef((id: string) => Math.max(voice.level(id), speechLevel(id))).current;
   const s = snap.state;
+  const [intro, setIntro] = useState(() => !introSeen());
+  if (intro && s?.game) setIntro(false); // the game does not wait for readers
+  useEffect(() => {
+    heed(() => Object.keys(table.get().state?.voice ?? {}).some((id) => voice.level(id) > 0.05));
+    return () => heed(() => false);
+  }, [table, voice]);
   useEffect(() => {
     if (snap.status === 'closed' && !snap.reason) go('/');
   }, [snap.status, snap.reason, go]);
@@ -64,7 +71,8 @@ function Connected({ table, voice, go }: { table: Table; voice: Voice; go: (p: s
   if (!s) return <Message title={snap.status === 'lost' ? 'Koneksi terputus' : 'Mencari meja…'} text={snap.status === 'lost' ? 'Mencoba menyambung lagi. Tempat duduk Anda tetap disimpan.' : ''} go={go} />;
   return (
     <>
-      {s.game ? <Play snap={snap} table={table} voice={voice} level={level} /> : <Lobby snap={snap} table={table} voice={voice} level={level} />}
+      {s.game ? <Play snap={snap} table={table} voice={voice} level={level} /> : intro ? <Intro end="Duduk di meja" onDone={() => setIntro(false)} />
+        : <Lobby snap={snap} table={table} voice={voice} level={level} onIntro={() => setIntro(true)} />}
       {snap.status === 'lost' && <p role="status" className="fixed inset-x-0 top-16 z-30 mx-auto w-fit rounded-kulit border border-merah bg-kayu px-4 py-2">Koneksi terputus. Menyambung lagi…</p>}
       <div aria-live="assertive" className="pointer-events-none fixed inset-x-0 top-28 z-30 flex justify-center px-4">
         {snap.error && <p key={snap.error.n} className="muncul rounded-kulit border border-merah bg-kayu px-4 py-2">{snap.error.text[0].toUpperCase() + snap.error.text.slice(1)}.</p>}
@@ -105,7 +113,17 @@ export function VoiceControls({ voice }: { voice: Voice }) {
   );
 }
 
-export function Menu({ s, table }: { s: TableState; table: Table }) {
+export function MusicButton({ className }: { className?: string }) {
+  const { music } = useSyncExternalStore(sound.subscribe, sound.get);
+  return (
+    <IconButton label="Musik latar" aria-pressed={music} onClick={() => sound.set({ music: !music })} className={cn('relative', music ? 'text-api' : 'text-abu', className)}>
+      <Music aria-hidden className="size-5" />
+      {!music && <span aria-hidden className="absolute h-0.5 w-6 rotate-45 bg-current" />}
+    </IconButton>
+  );
+}
+
+export function Menu({ s, table, onIntro }: { s: TableState; table: Table; onIntro?: () => void }) {
   const p = useSyncExternalStore(sound.subscribe, sound.get);
   const running = s.game && s.game.phase !== 'over';
   const silent = !p.speech && !p.effects && !p.music;
@@ -121,12 +139,17 @@ export function Menu({ s, table }: { s: TableState; table: Table }) {
             </Switch.Root>
           </label>
         ))}
+        <label className={cn('flex min-h-13 items-center justify-between gap-4', !p.music && 'text-abu')}>
+          Volume musik
+          <input type="range" min={0.1} max={1} step={0.1} value={p.volume} disabled={!p.music} onChange={(e) => sound.set({ volume: Number(e.target.value) })} className="h-11 w-40 cursor-pointer accent-api disabled:cursor-not-allowed disabled:opacity-45" />
+        </label>
       </div>
       <p className="mt-3 flex items-center gap-2 text-sm text-abu">{silent ? <VolumeX aria-hidden className="size-4" /> : <Volume2 aria-hidden className="size-4" />}{silent ? 'Semua suara mati, kecuali obrolan suara.' : 'Obrolan suara diatur lewat tombol mikrofon.'}</p>
       <details className="mt-4 border-t border-garis pt-2">
         <summary className="min-h-11 cursor-pointer content-center text-lg">Cara main</summary>
         <Rules />
       </details>
+      {onIntro && <Button kind="polos" className="-ml-4 text-lg" onClick={onIntro}>Putar pembuka lagi</Button>}
       <div className="mt-4 border-t border-garis pt-4">
         {running
           ? <Confirm title="Tinggalkan permainan?" text="Bot akan menggantikan Anda. Selama permainan berjalan, Anda bisa duduk lagi lewat tautan yang sama." action="Tinggalkan"

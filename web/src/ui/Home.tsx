@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../net/api';
 import { toGoogle } from '../net/google';
 import type { Config, OpenRoom, Stats, User } from '../net/types';
+import { setMood } from '../sound';
 import { ROLE, SPEED } from '../text';
 import { CAST } from '../art/cast';
 import { button, Button, cn, Confirm, Face, Modal, Problem } from './kit';
+import { MusicButton } from './Room';
 import { Rules } from './Rules';
 import { useInset, useScene, useStageState } from './scene';
 
@@ -63,6 +65,7 @@ export function Home({ user, config, go, onUser }: { user: User | null; config: 
   const [error, setError] = useState('');
   useScene({ seats: HERO, view: 'opening', focus: '', bright: 0, dark: 0 });
   useInset(dock, 'bottom');
+  useEffect(() => setMood(0), []);
 
   const open = async () => {
     setBusy(true);
@@ -85,6 +88,7 @@ export function Home({ user, config, go, onUser }: { user: User | null; config: 
 
   return (
     <main className="fixed inset-0 flex flex-col justify-end">
+      <div className="aman-atas aman-sisi absolute top-0 right-0 z-10"><MusicButton className="bg-kayu" /></div>
       <h1 className={cn('text-center text-[clamp(4rem,16vw,9rem)] leading-none', stage === 'none' ? 'mb-auto pt-[18dvh]' : 'sr-only')}>DALANG</h1>
       <div ref={dock} className="aman-bawah aman-sisi relative z-10 flex flex-col items-center gap-4 pt-5 text-center">
         <p className="max-w-[46ch] text-lg leading-snug">
@@ -104,6 +108,7 @@ export function Home({ user, config, go, onUser }: { user: User | null; config: 
           )}
         <Problem>{error}</Problem>
         <nav className="flex flex-wrap items-center justify-center gap-1">
+          <Button kind="polos" onClick={() => go('/pembuka')}>Baru pertama main?</Button>
           <Modal wide title="Cara main" trigger={<Button kind="polos">Cara main</Button>}><Rules /></Modal>
           {user && <Profile user={user} onUser={onUser} />}
         </nav>

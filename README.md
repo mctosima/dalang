@@ -40,6 +40,7 @@ tentang siapa yang berbohong.
 | Liberal policy, Fascist policy | **Lakon terang**, **lakon gelap** |
 | Policy peek, investigate, special election, execution | **Intip**, **Terawang**, **Tunjuk**, **Padamkan** |
 | Election tracker, chaos | **Tolak**, **goro-goro** |
+| Ja!, Nein!, veto | **Setuju**, **tolak**, **batal keduanya** |
 
 ## Yang ada di dalamnya
 
@@ -63,6 +64,10 @@ tentang siapa yang berbohong.
 - **Ringan dibuka.** Gambar panggung langsung tampil, lalu versi 3D-nya menyusul. Mutu gambar turun sendiri
   bila perangkat kewalahan.
 - **Bisa dari ponsel**, tetap bisa dimainkan tanpa WebGL, dan menghormati setelan "kurangi gerakan".
+- **Pembuka yang bisa dimainkan.** Enam adegan pendek di panggung menjelaskan aturannya, lengkap dengan padanan
+  istilah Secret Hitler. Tampil sekali saat pertama duduk di meja, dan bisa dilewati.
+- **Musik gamelan Jawa.** Ditabuh langsung di peramban dalam bentuk ketawang, berlaras slendro, dan makin sering
+  pelog saat malam makin gelap. Musik mengecil sendiri ketika ada yang bicara.
 - **Semua gambar dan suara gamelan dibuat oleh kode.** Tidak ada aset yang diunduh dari tempat lain selain
   huruf dan ikon antarmuka.
 

@@ -6,7 +6,8 @@ import type { Voice } from '../net/voice';
 import { effect, setMood } from '../sound';
 import { camp, claimText, POWER, REASON, ROLE } from '../text';
 import { Button, Card, cn, Face, Modal } from './kit';
-import { ChatToggle, Menu, Plates, useNow, useUnread, useWide, VoiceControls, type Tag } from './Room';
+import { ChatToggle, Menu, MusicButton, Plates, useNow, useUnread, useWide, VoiceControls, type Tag } from './Room';
+import { Rules } from './Rules';
 import { gesture, pulse, useInset, useScene } from './scene';
 import { Chat, ClaimRow, History, naming, Panel, Secrets } from './Side';
 
@@ -81,7 +82,7 @@ export function Play({ snap, table, voice, level }: { snap: Snap; table: Table; 
       <h1 className="sr-only">Permainan di meja {s.code}</h1>
       <Plates snap={snap} level={level} tags={tags} />
       <header ref={top} className="aman-atas aman-sisi fixed inset-x-0 top-0 z-10 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pb-2 lg:right-88">
-        <div className="flex items-center gap-1 rounded-kulit bg-kayu"><VoiceControls voice={voice} /><Menu s={s} table={table} /></div>
+        <div className="flex items-center gap-1 rounded-kulit bg-kayu"><VoiceControls voice={voice} /><Menu s={s} table={table} /><MusicButton className="max-sm:hidden" /></div>
         <Tracks g={g} />
         <div className="flex items-center gap-1.5">
           <Clock deadline={snap.deadline} />
@@ -323,7 +324,7 @@ function Faces({ s, ids, barred, chosen, choose }: { s: TableState; ids: string[
 }
 
 /** Two steps on purpose: a slip of the thumb must not decide a round. */
-function Hand({ tiles, action, onPick }: { tiles: Colour[]; action: string; onPick: (s: Colour) => void }) {
+export function Hand({ tiles, action, onPick }: { tiles: Colour[]; action: string; onPick: (s: Colour) => void }) {
   const [at, setAt] = useState(-1);
   return (
     <>
@@ -355,13 +356,15 @@ function RoleCard({ s, table, mine }: { s: TableState; table: Table; mine: boole
       </button>
       <div className="max-w-[38ch] max-sm:text-center" aria-live="polite">
         <h2 className="text-2xl leading-tight">{open ? `Anda ${role.name}` : 'Peran Anda ada di kartu ini'}</h2>
+        {open && <p className="leading-snug">Di Secret Hitler: <span translate="no">{role.asal}</span></p>}
         <p className="mt-1 leading-snug text-abu">{open ? role.goal : 'Pastikan tidak ada yang melihat layar Anda, lalu buka.'}</p>
         {open && friends.length > 0 && <p className="mt-2 leading-snug">{friends.map((p) => `${p.name} (${ROLE[p.role!].name})`).join(', ')} ada di pihak Anda.</p>}
         {open && g.you!.role === 'dalang' && friends.length === 0 && <p className="mt-2 leading-snug">Para Bayang mengenal Anda, tetapi Anda tidak mengenal mereka.</p>}
-        <div className="mt-3">
+        <div className="mt-3 flex flex-wrap items-center gap-2 max-sm:justify-center">
           {!open ? <Button kind="utama" onClick={() => setOpen(true)}>Buka kartu</Button>
             : mine ? <Button kind="utama" onClick={() => table.send({ t: 'ready' })}>Saya siap</Button>
             : <p role="status">Menunggu {(g.pending ?? []).map(naming(s)).join(', ')}.</p>}
+          <Modal wide title="Cara main" trigger={<Button kind="polos">Cara main</Button>}><Rules /></Modal>
         </div>
       </div>
     </div>

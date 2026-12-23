@@ -3,6 +3,7 @@ import { api } from './net/api';
 import { fromGoogle } from './net/google';
 import type { Config, User } from './net/types';
 import { Home, SignIn } from './ui/Home';
+import { Intro } from './ui/Intro';
 import { Button } from './ui/kit';
 import { Room } from './ui/Room';
 import { Rules } from './ui/Rules';
@@ -41,6 +42,7 @@ export function App() {
       <SceneCanvas />
       {error ? <Notice title="Panggung belum siap" text={error} action="Coba lagi" onAction={() => location.reload()} />
         : path === '/cara-main' ? <RulesPage go={go} />
+        : path === '/pembuka' ? <Intro end="Ke panggung" onDone={() => go('/')} />
         : code && config && user ? <Room key={code} code={code} go={go} />
         : code && config ? (
           <Notice title={`Anda diundang ke meja ${code}`} text="Masuk dulu supaya tempat duduk Anda tersimpan."><SignIn config={config} onUser={setUser} /></Notice>
