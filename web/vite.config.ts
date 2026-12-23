@@ -9,10 +9,9 @@ const api = process.env.DALANG_API ?? 'http://127.0.0.1:3109';
  *  must not keep that answer. */
 function headers(mode: string): Plugin {
   const backend = loadEnv(mode, process.cwd(), 'VITE_').VITE_API ?? '';
-  const google = 'https://accounts.google.com/gsi/';
   const policy = [
-    "default-src 'self'", `script-src 'self' ${google}client`, `style-src 'self' 'unsafe-inline' ${google}style`, "img-src 'self' data: blob:",
-    "media-src 'self' blob:", "font-src 'self'", `connect-src 'self' ${backend} ${backend.replace(/^http/, 'ws')} ${google}`, `frame-src ${google}`,
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+    "media-src 'self' blob:", "font-src 'self'", `connect-src 'self' ${backend} ${backend.replace(/^http/, 'ws')}`.trim(),
     "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; ');
   return {
@@ -22,7 +21,7 @@ function headers(mode: string): Plugin {
         type: 'asset', fileName: '_headers',
         source: `/*
   Content-Security-Policy: ${policy}
-  Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: camera=(), geolocation=(), microphone=(self)
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff

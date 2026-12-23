@@ -70,8 +70,8 @@ tentang siapa yang berbohong.
 
 ```mermaid
 flowchart LR
-  P["Peramban<br>React + Three.js"] -- "berkas statis" --> CF["Cloudflare"]
-  P <-- "WebSocket" --> G["Server permainan<br>Go"]
+  P["Peramban<br>React + Three.js"] <-- "berkas statis<br>dan WebSocket" --> CF["Cloudflare"]
+  CF <-- "Tunnel" --> G["Server permainan<br>Go"]
   P <-- "suara langsung<br>WebRTC" --> P2["Peramban lain"]
   G --> DB[("SQLite")]
   G -- "kalimat AI" --> L["Model bahasa<br>API setara OpenAI"]
@@ -88,8 +88,9 @@ flowchart LR
 | `tts` | Layanan suara AI |
 | `deploy` | Skrip pemasangan |
 
-Pemasangannya ringan: halaman depan hanya berkas statis tanpa Worker, sedangkan server permainan dan layanan
-suara masing-masing memakai sekitar 45 MB memori saat diam.
+Pemasangannya ringan. Halaman depan berupa berkas statis; Worker sepanjang tiga baris hanya meneruskan `/api`
+dan `/ws` ke server, dan satu sambungan permainan dihitung sebagai satu permintaan. Server permainan dan
+layanan suara masing-masing memakai paling banyak sekitar 45 MB memori saat diam.
 
 ## Menjalankan sendiri
 
@@ -118,12 +119,10 @@ cd web && npm run e2e          # satu permainan penuh di tiga peramban, termasuk
 <summary><b>Memasang di server sendiri</b></summary>
 
 1. Salin `deploy/local.example.sh` ke `deploy/local.sh`, dan `backend/.env.example` ke berkas setelan di luar repo (`chmod 600`).
-2. Buat OAuth Client ID jenis *Web application* di Google Cloud, dengan alamat situs Anda sebagai *authorized JavaScript origin*. Isi ke `GOOGLE_CLIENT_ID`.
+2. Buat OAuth Client ID jenis *Web application* di Google Cloud, dengan `https://ALAMAT-ANDA/masuk` sebagai *authorized redirect URI*. Isi ke `GOOGLE_CLIENT_ID`.
 3. `deploy/deploy.sh build`, lalu `trial TAG`, `env`, dan `production TAG`.
-4. Hubungkan alamat server lewat Cloudflare Tunnel atau reverse proxy. `deploy/tunnel-route.sh` membantu untuk tunnel yang berjalan sebagai kontainer.
+4. Hubungkan server lewat Cloudflare Tunnel. `deploy/tunnel-route.sh` membantu untuk tunnel yang berjalan sebagai kontainer.
 5. Ganti alamat di `web/.env.production` dan `web/wrangler.jsonc`, lalu `npm run deploy` di `web`.
-
-Situs dan server harus berada di bawah domain yang sama supaya sesi login terbaca.
 
 </details>
 

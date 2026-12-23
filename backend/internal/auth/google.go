@@ -1,4 +1,4 @@
-// Package auth verifies Google ID tokens from the Sign in with Google button.
+// Package auth verifies the ID tokens that Google signs when somebody logs in.
 package auth
 
 import (
@@ -51,9 +51,12 @@ type claims struct {
 	jwt.RegisteredClaims
 	Name      string `json:"name"`
 	GivenName string `json:"given_name"`
+	Nonce     string `json:"nonce"`
 }
 
-func (g *Google) Verify(ctx context.Context, token string) (Identity, error) {
+// Verify checks a token and that it was made for this login: the browser chose the nonce before it
+// left for Google.
+func (g *Google) Verify(ctx context.Context, token, nonce string) (Identity, error) {
 	if g.ClientID == "" {
 		return Identity{}, ErrUnavailable
 	}
@@ -66,7 +69,7 @@ func (g *Google) Verify(ctx context.Context, token string) (Identity, error) {
 	if errors.Is(err, ErrUnavailable) {
 		return Identity{}, ErrUnavailable
 	}
-	if err != nil || c.Subject == "" || len(c.Subject) > 255 ||
+	if err != nil || nonce == "" || c.Nonce != nonce || c.Subject == "" || len(c.Subject) > 255 ||
 		!slices.Contains([]string{"accounts.google.com", "https://accounts.google.com"}, c.Issuer) {
 		return Identity{}, ErrUnauthorized
 	}

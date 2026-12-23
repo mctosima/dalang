@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../net/api';
+import { toGoogle } from '../net/google';
 import type { Config, OpenRoom, Stats, User } from '../net/types';
 import { ROLE, SPEED } from '../text';
 import { CAST } from '../art/cast';
@@ -10,44 +11,18 @@ import { useInset, useScene, useStageState } from './scene';
 const HERO = [1, 8, 3, 10, 5, 0].map((puppet) => ({ id: `hero${puppet}`, puppet }));
 const say = (e: unknown) => (e instanceof ApiError ? e.message : 'Ada yang tidak beres, coba lagi.');
 
-declare global {
-  interface Window {
-    google?: { accounts: { id: { initialize(o: object): void; renderButton(el: HTMLElement, o: object): void } } };
-  }
-}
-
-function GoogleButton({ id, onUser }: { id: string; onUser: (u: User) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let gone = false;
-    const draw = () => {
-      if (gone || !ref.current || !window.google) return;
-      window.google.accounts.id.initialize({
-        client_id: id, use_fedcm_for_button: true,
-        callback: (r: { credential: string }) => {
-          setError('');
-          api<User>('POST', '/api/auth/google', { credential: r.credential }).then(onUser, (e) => setError(say(e)));
-        },
-      });
-      window.google.accounts.id.renderButton(ref.current, { theme: 'filled_black', size: 'large', text: 'signin_with', shape: 'rectangular', locale: 'id', width: 280 });
-    };
-    if (window.google) draw();
-    else {
-      const s = document.createElement('script');
-      s.src = 'https://accounts.google.com/gsi/client';
-      s.async = true;
-      s.onload = draw;
-      s.onerror = () => !gone && setError('Tombol Google tidak bisa dimuat. Matikan pemblokir untuk situs ini, lalu muat ulang.');
-      document.head.append(s);
-    }
-    return () => void (gone = true);
-  }, [id, onUser]);
+/** Google's own button design: its colours, letter and wording are fixed by their guidelines. */
+function GoogleButton({ id }: { id: string }) {
   return (
-    <div>
-      <div ref={ref} className="min-h-11 [color-scheme:light]" />
-      <Problem>{error}</Problem>
-    </div>
+    <button type="button" onClick={() => toGoogle(id)} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-kulit border border-[#8e918f] bg-[#131314] px-5 font-medium text-[#e3e3e3] hover:bg-[#1f1f21]">
+      <svg aria-hidden viewBox="0 0 48 48" className="size-5">
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+      </svg>
+      Masuk dengan Google
+    </button>
   );
 }
 
@@ -60,7 +35,7 @@ export function SignIn({ config, onUser }: { config: Config; onUser: (u: User) =
   };
   return (
     <div className="flex flex-col items-center gap-3">
-      {config.googleClientId ? <GoogleButton id={config.googleClientId} onUser={onUser} />
+      {config.googleClientId ? <GoogleButton id={config.googleClientId} />
         : !config.devLogin && <p className="text-abu">Login Google sedang disiapkan. Silakan kembali sebentar lagi.</p>}
       {config.devLogin && (
         <form onSubmit={dev} className="flex gap-2">

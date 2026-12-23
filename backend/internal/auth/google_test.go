@@ -38,7 +38,7 @@ func TestVerify(t *testing.T) {
 	now := time.Now()
 	sign := func(k *rsa.PrivateKey, change func(jwt.MapClaims)) string {
 		c := jwt.MapClaims{"iss": "https://accounts.google.com", "aud": "app", "sub": "42", "given_name": "Sari",
-			"email": "x@example.com", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()}
+			"nonce": "n1", "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()}
 		if change != nil {
 			change(c)
 		}
@@ -52,7 +52,7 @@ func TestVerify(t *testing.T) {
 	}
 	fresh := func() *Google { g := NewGoogle("app"); g.JWKSURL = srv.URL; return g }
 
-	id, err := fresh().Verify(context.Background(), sign(key, nil))
+	id, err := fresh().Verify(context.Background(), sign(key, nil), "n1")
 	if err != nil || id.Subject != "42" || id.GivenName != "Sari" {
 		t.Fatalf("good token: %+v %v", id, err)
 	}
@@ -62,14 +62,19 @@ func TestVerify(t *testing.T) {
 		"expired":      sign(key, func(c jwt.MapClaims) { c["exp"] = now.Add(-time.Hour).Unix() }),
 		"no expiry":    sign(key, func(c jwt.MapClaims) { delete(c, "exp") }),
 		"forged":       sign(other, nil),
+		"other login":  sign(key, func(c jwt.MapClaims) { c["nonce"] = "n2" }),
+		"no nonce":     sign(key, func(c jwt.MapClaims) { delete(c, "nonce") }),
 		"garbage":      "a.b.c",
 	} {
-		if _, err := fresh().Verify(context.Background(), tok); !errors.Is(err, ErrUnauthorized) {
+		if _, err := fresh().Verify(context.Background(), tok, "n1"); !errors.Is(err, ErrUnauthorized) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	if _, err := fresh().Verify(context.Background(), sign(key, func(c jwt.MapClaims) { delete(c, "nonce") }), ""); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("empty nonce: %v", err)
+	}
 	up = false
-	if _, err := fresh().Verify(context.Background(), sign(key, nil)); !errors.Is(err, ErrUnavailable) {
+	if _, err := fresh().Verify(context.Background(), sign(key, nil), "n1"); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("keys down: %v", err)
 	}
 }

@@ -149,12 +149,12 @@ func (a *API) loginGoogle(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "terlalu banyak percobaan masuk, tunggu beberapa menit")
 		return
 	}
-	var in struct{ Credential string }
+	var in struct{ Credential, Nonce string }
 	if json.NewDecoder(r.Body).Decode(&in) != nil || in.Credential == "" {
 		fail(w, http.StatusBadRequest, "permintaan tidak lengkap")
 		return
 	}
-	id, err := a.google.Verify(r.Context(), in.Credential)
+	id, err := a.google.Verify(r.Context(), in.Credential, in.Nonce)
 	switch {
 	case errors.Is(err, auth.ErrUnavailable):
 		a.log.Warn("google keys", "err", err)

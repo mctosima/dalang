@@ -19,7 +19,7 @@ const vite = await createServer({ server: { port: 0, host: 'localhost' }, logLev
 await vite.listen();
 const base = vite.resolvedUrls.local[0].replace('127.0.0.1', 'localhost');
 const backend = spawn(join(tmp, 'dalang'), {
-  env: { ...process.env, PORT: port, DB_PATH: join(tmp, 'db.sqlite'), DEV_LOGIN: '1', DEV_SPEED: process.env.DEV_SPEED ?? '10', ORIGINS: base.replace(/\/$/, '') }, stdio: ['ignore', 'pipe', 'inherit'],
+  env: { ...process.env, PORT: port, DB_PATH: join(tmp, 'db.sqlite'), DEV_LOGIN: '1', GOOGLE_CLIENT_ID: 'uji', DEV_SPEED: process.env.DEV_SPEED ?? '10', ORIGINS: base.replace(/\/$/, '') }, stdio: ['ignore', 'pipe', 'inherit'],
 });
 backend.stdout.on('data', (d) => /level=(WARN|ERROR)/.test(d) && process.stdout.write(d));
 const browser = await chromium.launch({
@@ -48,6 +48,26 @@ const login = async (p, path = '') => {
   await p.page.getByRole('button', { name: 'Masuk', exact: true }).click();
 };
 
+// Google is played by the test: its page sends the browser straight back, and the signed token is
+// swapped for a test login. (The server's own check of real tokens is tested in Go.)
+const google = async (p, path) => {
+  let asked;
+  await p.page.route('https://accounts.google.com/**', (r) => {
+    asked = new URL(r.request().url()).searchParams;
+    const to = asked.get('redirect_uri') + '#' + new URLSearchParams({ state: asked.get('state'), id_token: 'a.b.c' });
+    return r.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(to)})</script>` });
+  });
+  await p.page.route('**/api/auth/google', (r) => {
+    const sent = r.request().postDataJSON();
+    check(sent.credential === 'a.b.c' && sent.nonce === asked.get('nonce'), 'Google sign-in brings back the token and the nonce');
+    return r.continue({ url: r.request().url().replace('google', 'dev'), postData: JSON.stringify({ name: p.name }) });
+  });
+  await p.page.goto(base + path);
+  await p.page.getByRole('button', { name: 'Masuk dengan Google' }).click();
+  await p.page.getByText('Kode meja').first().waitFor();
+  check(p.page.url() === base + path, 'and returns to the table of the invitation');
+};
+
 try {
   const [a, b, c] = await Promise.all([person('Ayu', { width: 1440, height: 810 }), person('Budi', { width: 1280, height: 720 }, { flat: true }), person('Citra', { width: 390, height: 844 }, { still: true })]);
   await login(a);
@@ -57,7 +77,7 @@ try {
   await a.page.getByRole('button', { name: 'Buka meja baru' }).click();
   await a.page.waitForURL(/\/r\//);
   const code = a.page.url().split('/r/')[1];
-  await Promise.all([login(b, 'r/' + code), login(c, 'r/' + code)]);
+  await Promise.all([google(b, 'r/' + code), login(c, 'r/' + code)]);
   for (const name of [/AI bersuara/, /AI bersuara/, /Bot penulis/, /Bot penulis/]) await a.page.getByRole('button', { name }).click();
   check(await a.page.getByRole('button', { name: /AI bersuara \(2 dari 2\)/ }).isDisabled(), 'only two AI players may speak');
   await a.page.getByRole('button', { name: 'Mulai dengan 7 pemain' }).waitFor();

@@ -1,11 +1,19 @@
-// Static files only: there is no Worker script, and Cloudflare does not count or bill requests for
-// static assets. To run your own copy, change the pattern here and the two addresses in
-// .env.production.
+// The site is static files, which Cloudflare neither counts nor bills. Only /api and /ws run the
+// small script in worker/. To run your own copy, change the pattern and the two hosts.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "dalang",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws/*"]
+  },
+  "vars": {
+    "BACKEND_HOST": "dalang-api.mctm.web.id", // the tunnel's name for the game server; needs no DNS record of its own
+    "TUNNEL_HOST": "cal-api.mctm.web.id" // any address in the same zone that already points to that tunnel
+  },
   "routes": [{ "pattern": "dalang.mctm.web.id", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false

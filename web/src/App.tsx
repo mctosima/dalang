@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './net/api';
+import { fromGoogle } from './net/google';
 import type { Config, User } from './net/types';
 import { Home, SignIn } from './ui/Home';
 import { Button } from './ui/kit';
@@ -28,7 +29,8 @@ export function App() {
   const [error, setError] = useState('');
   const load = useCallback(() => {
     setError('');
-    Promise.all([api<Config>('GET', '/api/config'), api<User>('GET', '/api/me').catch((e) => (e.status === 401 ? null : Promise.reject(e)))])
+    fromGoogle()
+      .then((u) => Promise.all([api<Config>('GET', '/api/config'), u ?? api<User>('GET', '/api/me').catch((e) => (e.status === 401 ? null : Promise.reject(e)))]))
       .then(([c, u]) => (setUser(u), setConfig(c)), (e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
@@ -37,7 +39,7 @@ export function App() {
   return (
     <>
       <SceneCanvas />
-      {error ? <Notice title="Panggung belum siap" text={error} action="Coba lagi" onAction={load} />
+      {error ? <Notice title="Panggung belum siap" text={error} action="Coba lagi" onAction={() => location.reload()} />
         : path === '/cara-main' ? <RulesPage go={go} />
         : code && config && user ? <Room key={code} code={code} go={go} />
         : code && config ? (
