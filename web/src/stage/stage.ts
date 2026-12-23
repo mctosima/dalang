@@ -1,9 +1,8 @@
 import * as T from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { clothFragment, clothVertex, finishFragment, flameFragment, floorFragment, maskFragment, maskVertex } from './glsl';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { clothFragment, clothVertex, finishFragment, flameFragment, floorFragment, gatherFragment, maskFragment, maskVertex, screenVertex, spreadFragment } from './glsl';
+import { DEPTH, flat, hall, surface } from './material';
 import { Puppet3D, Spring, type Gesture, type Look } from './puppet';
 
 export type View = 'opening' | 'lit' | 'shadow' | 'close';
@@ -20,14 +19,23 @@ export interface Spot {
   w: number;
   h: number;
 }
+/** What one picture may cost. The stage starts at the level that suits the device and goes down by
+ *  itself when frames come too slowly. */
 interface Quality {
-  dpr: number;
+  pixels: number;
   mask: number;
   taps: number;
-  samples: number;
-  mirror: boolean;
-  bloom: boolean;
+  /** the reflection in the floor is redrawn every so many frames */
+  mirror: number;
+  fps: number;
 }
+const LEVELS: Quality[] = [
+  { pixels: 2.0e6, mask: 3072, taps: 26, mirror: 2, fps: 60 },
+  { pixels: 1.25e6, mask: 2048, taps: 18, mirror: 2, fps: 60 },
+  { pixels: 0.8e6, mask: 2048, taps: 14, mirror: 3, fps: 60 },
+  { pixels: 0.5e6, mask: 1024, taps: 10, mirror: 4, fps: 30 },
+];
+const REMEMBER = 'dalang-gambar';
 
 const CLOTH = { w: 19, h: 8.4, y: 4.05 };
 /** The lamp hangs high when we stand beside it and low when we only see its shadows. */
@@ -35,22 +43,34 @@ const LAMP_LIT = new T.Vector3(0, 4.75, 4.9);
 const LAMP_PHONE = new T.Vector3(0, 5.75, 4.9); // clear of the small row at the back
 const LAMP_SHADOW = new T.Vector3(0, 2.55, 5.6);
 
-function quality(): Quality {
-  const small = Math.min(innerWidth, innerHeight) < 600;
-  const weak = small || (navigator.hardwareConcurrency ?? 8) <= 4;
-  return weak
-    ? { dpr: Math.min(devicePixelRatio, 1.75), mask: 2048, taps: 14, samples: 2, mirror: true, bloom: true }
-    : { dpr: Math.min(devicePixelRatio, 2), mask: 4096, taps: 28, samples: 4, mirror: true, bloom: true };
+function startLevel(): number {
+  const small = Math.min(innerWidth, innerHeight) < 600 || (navigator.hardwareConcurrency ?? 8) <= 4;
+  let last = 0;
+  try {
+    last = (Number(localStorage.getItem(REMEMBER)) || 0) - 1; // give the device another chance each visit
+  } catch { /* storage may be closed */ }
+  return Math.min(LEVELS.length - 1, Math.max(small ? 1 : 0, last));
 }
 
 export class Stage {
   private r: T.WebGLRenderer;
   private scene = new T.Scene();
   private cam = new T.PerspectiveCamera(36, 1, 0.1, 80);
-  private composer: EffectComposer;
-  private bloom: UnrealBloomPass;
-  private finish: ShaderPass;
-  private q = quality();
+  private level = startLevel();
+  private q = LEVELS[this.level];
+  private dpr = 1;
+  private quad = new FullScreenQuad();
+  private picture: T.WebGLRenderTarget;
+  private glare: T.WebGLRenderTarget[] = [];
+  private gather: T.ShaderMaterial;
+  private spread: T.ShaderMaterial;
+  private finish: T.ShaderMaterial;
+  private count = 0;
+  private pace = { n: 0, sum: 0, from: 0 };
+  private gone = false;
+  private warmed = false;
+  /** Resolves when every shader is built and the first picture stands. */
+  readonly ready: Promise<void>;
   private maskTarget: T.WebGLRenderTarget;
   private at = LAMP_SHADOW.clone();
   private maskCam = new T.PerspectiveCamera(96, 2, 0.3, 9);
@@ -89,15 +109,15 @@ export class Stage {
   private spots = new Map<string, Spot>();
 
   constructor(private canvas: HTMLCanvasElement) {
-    this.r = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.r = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
+    this.r.debug.checkShaderErrors = import.meta.env.DEV; // asking costs a wait per shader
     this.r.toneMapping = T.NoToneMapping;
     this.r.outputColorSpace = T.LinearSRGBColorSpace; // the finishing pass converts
     this.r.shadowMap.enabled = true;
     this.r.shadowMap.type = T.PCFShadowMap;
+    this.r.shadowMap.autoUpdate = false; // once a frame, not once a pass
     this.scene.background = new T.Color('#050203');
     this.scene.fog = new T.FogExp2('#050203', 0.018);
-    this.scene.environment = this.surroundings();
-    this.scene.environmentIntensity = 0.42;
 
     this.maskTarget = new T.WebGLRenderTarget(this.q.mask, this.q.mask / 2, { type: T.HalfFloatType, format: T.RGFormat, depthBuffer: true });
     this.maskCam.layers.set(1);
@@ -139,22 +159,52 @@ export class Stage {
     this.dust = this.motes();
     this.scene.add(this.dust);
 
-    this.composer = new EffectComposer(this.r, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: this.q.samples }));
-    this.composer.addPass(new RenderPass(this.scene, this.cam));
-    this.bloom = new UnrealBloomPass(new T.Vector2(256, 256), 0.26, 0.62, 1.15);
-    this.bloom.enabled = this.q.bloom;
-    this.composer.addPass(this.bloom);
-    this.finish = new ShaderPass(new T.ShaderMaterial({
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: finishFragment,
-      uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVeil: { value: 0 }, uVignette: { value: 0.85 }, uView: { value: new T.Vector2(1, 1) } },
-    }));
-    this.composer.addPass(this.finish);
+    this.picture = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 });
+    const pass = (fragmentShader: string, uniforms: Record<string, T.IUniform>) =>
+      new T.ShaderMaterial({ vertexShader: screenVertex, fragmentShader, uniforms, depthTest: false, depthWrite: false });
+    this.gather = pass(gatherFragment, { uFrom: { value: null }, uPixel: { value: new T.Vector2() }, uCut: { value: 0 } });
+    this.spread = pass(spreadFragment, { uFrom: { value: null }, uPixel: { value: new T.Vector2() } });
+    this.spread.transparent = true;
+    this.spread.blending = T.AdditiveBlending;
+    for (let i = 0; i < 5; i++) this.glare.push(new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, depthBuffer: false }));
+    this.finish = pass(finishFragment, {
+      tDiffuse: { value: this.picture.texture }, uGlare: { value: this.glare[0].texture }, uTime: { value: 0 }, uVeil: { value: 0 }, uVignette: { value: 0.85 }, uView: { value: new T.Vector2(1, 1) },
+    });
 
     addEventListener('pointermove', this.onPointer, { passive: true });
     document.addEventListener('visibilitychange', this.onVisible);
     this.hang(LAMP_SHADOW);
     this.resize();
     this.aim(true);
+    this.ready = this.warm();
+  }
+
+  /** Builds the shaders one by one with a breath in between. All at once they would freeze a browser
+   *  that prepares them on the way to the screen, such as Firefox, for seconds. */
+  private async warm() {
+    const breath = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 4)));
+    await breath();
+    const waiting = new Map<T.Material, T.Object3D[]>();
+    this.scene.traverse((o) => {
+      const m = (o as T.Mesh).material as T.Material | undefined;
+      if (!m) return;
+      const kind = m instanceof T.MeshStandardMaterial ? this.plain : m; // these share one shader
+      waiting.set(kind, [...(waiting.get(kind) ?? []), o]);
+      o.visible = false;
+    });
+    for (const m of [this.finish, this.gather, this.spread]) {
+      this.pass(m, this.glare[1]);
+      await breath();
+    }
+    for (const things of waiting.values()) {
+      if (this.gone) return;
+      for (const o of things) o.visible = true;
+      this.frame(0);
+      await breath();
+    }
+    if (this.gone) return;
+    this.warmed = true;
+    this.resize();
     this.loop();
   }
 
@@ -231,7 +281,8 @@ export class Stage {
     cancelAnimationFrame(this.raf);
     removeEventListener('pointermove', this.onPointer);
     document.removeEventListener('visibilitychange', this.onVisible);
-    this.composer.dispose();
+    this.gone = true;
+    for (const t of [this.picture, this.maskTarget, this.mirrorTarget, ...this.glare]) t.dispose();
     this.r.dispose();
   }
 
@@ -388,11 +439,9 @@ export class Stage {
   resize = () => {
     this.width = this.canvas.clientWidth || innerWidth;
     this.height = this.canvas.clientHeight || innerHeight;
-    this.r.setPixelRatio(this.q.dpr);
+    this.dpr = !this.warmed ? 64 / this.width : Math.min(devicePixelRatio, 2, Math.sqrt(this.q.pixels / (this.width * this.height)));
+    this.r.setPixelRatio(this.dpr);
     this.r.setSize(this.width, this.height, false);
-    this.composer.setPixelRatio(this.q.dpr);
-    this.composer.setSize(this.width, this.height);
-    this.bloom.setSize(this.width / 2, this.height / 2);
     this.cam.aspect = this.width / this.height;
     // shift the picture into the free area
     this.cam.setViewOffset(this.width, this.height, this.inset.right / 2, (this.inset.bottom - this.inset.top) / 2, this.width, this.height);
@@ -400,70 +449,52 @@ export class Stage {
     const px = this.r.getDrawingBufferSize(new T.Vector2());
     this.floor.material.uniforms.uView.value.copy(px);
     this.finish.uniforms.uView.value.copy(px);
-    this.mirrorTarget.setSize(Math.round(px.x / 2.5), Math.round(px.y / 2.5));
+    this.picture.setSize(px.x, px.y);
+    this.glare.forEach((t, i) => t.setSize(Math.max(2, px.x >> (i + 1)), Math.max(2, px.y >> (i + 1))));
+    this.mirrorTarget.setSize(Math.round(px.x / 3), Math.round(px.y / 3));
     this.arrange();
     this.aim(false);
   };
 
   // ---------- things on the stage ----------
 
-  /** A small imaginary hall that the gold and the bronze can reflect. */
-  private surroundings(): T.Texture {
-    const s = new T.Scene();
-    s.background = new T.Color('#070405');
-    const box = (c: string, k: number, x: number, y: number, z: number, w: number, h: number) => {
-      const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide }));
-      m.position.set(x, y, z);
-      m.lookAt(0, 0, 0);
-      s.add(m);
-    };
-    box('#ffb066', 26, 0, 6, 5, 1.6, 1.6);
-    box('#ff9a55', 4, 0, 1, -7, 13, 5);
-    box('#ff8a3a', 9, -8, 3, 3, 0.7, 3);
-    box('#ff8a3a', 9, 8, 3, 3, 0.7, 3);
-    box('#4f6ea8', 2.4, 0, 9, 9, 9, 3);
-    const pm = new T.PMREMGenerator(this.r);
-    const t = pm.fromScene(s, 0.03).texture;
-    pm.dispose();
-    return t;
-  }
+  private plain = flat('#4a1a10', 0, 0.55);
 
   private build() {
     const load = (f: string, color: boolean) => {
       const t = new T.TextureLoader().load(`/art/${f}`);
       t.wrapS = t.wrapT = T.RepeatWrapping;
-      t.anisotropy = 8;
+      t.anisotropy = 4;
       if (color) t.colorSpace = T.SRGBColorSpace;
       return t;
     };
-    const carved = (repeat: number) => {
-      const [map, normal] = [load('ukir.webp', true), load('ukir-n.webp', false)];
-      for (const t of [map, normal]) t.repeat.set(repeat, 1);
-      const m = new T.MeshStandardMaterial({ map, normalMap: normal, metalnessMap: normal, metalness: 1, roughness: 0.42, normalScale: new T.Vector2(2.2, 2.2) });
-      m.onBeforeCompile = (sh) => {
-        sh.fragmentShader = sh.fragmentShader
-          .replace('#include <normal_fragment_maps>', T.ShaderChunk.normal_fragment_maps.replace('.xyz * 2.0 - 1.0;', '.xyz * 2.0 - 1.0; mapN.z = sqrt( max( 0.05, 1.0 - dot( mapN.xy, mapN.xy ) ) );'))
-          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.7, 0.34, texture2D( metalnessMap, vMetalnessMapUv ).b );');
-      };
-      return m;
+    const [map, normal] = [load('ukir.webp', true), load('ukir-n.webp', false)];
+    const gilded = surface({ map, normal, relief: 2.2, roughness: 0.7, gain: 1 });
+    /** the ornament repeats along the wood */
+    const along = <G extends T.BufferGeometry>(g: G, times: number): G => {
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * times);
+      return g;
     };
-    const mesh = (g: T.BufferGeometry, m: T.Material, x = 0, y = 0, z = 0, parent: T.Object3D = this.scene) => {
-      const o = new T.Mesh(g, m);
-      o.position.set(x, y, z);
-      o.castShadow = o.receiveShadow = true;
-      parent.add(o);
-      return o;
+    // Everything that never moves by itself is melted into one mesh per material: a few draws, not hundreds.
+    const parts = new Map<string, { m: T.Material; parent: T.Object3D; shadow: boolean; list: T.BufferGeometry[] }>();
+    const mesh = (g: T.BufferGeometry, m: T.Material, x = 0, y = 0, z = 0, turn: [number, number, number] = [0, 0, 0], shadow = true, parent: T.Object3D = this.scene) => {
+      const key = [m.uuid, parent.uuid, shadow].join();
+      const one = g.clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(...turn)), new T.Vector3(1, 1, 1)));
+      if (!parts.has(key)) parts.set(key, { m, parent, shadow, list: [] });
+      parts.get(key)!.list.push(one);
     };
     // frame of carved, gilded wood
     const top = CLOTH.y + CLOTH.h / 2;
     const beam = new T.BoxGeometry(CLOTH.w + 2.4, 0.95, 0.42);
-    mesh(beam, carved(5), 0, top + 0.3, 0);
-    mesh(beam, carved(5), 0, -0.42, 0);
-    const post = new T.BoxGeometry(CLOTH.h + 2.2, 0.95, 0.46);
-    for (const s of [-1, 1]) mesh(post, carved(2.4), s * (CLOTH.w / 2 + 0.32), CLOTH.y, 0).rotation.z = Math.PI / 2;
+    along(beam, 5);
+    mesh(beam, gilded, 0, top + 0.3, 0);
+    mesh(beam, gilded, 0, -0.42, 0);
+    const post = along(new T.BoxGeometry(CLOTH.h + 2.2, 0.95, 0.46), 2.4);
+    for (const s of [-1, 1]) mesh(post, gilded, s * (CLOTH.w / 2 + 0.32), CLOTH.y, 0, [0, 0, Math.PI / 2]);
     // red hem of the cloth
-    const hem = new T.MeshStandardMaterial({ color: '#7d1512', roughness: 0.85 });
-    for (const y of [top - 0.35, 0.28]) for (const z of [0.012, -0.012]) mesh(new T.PlaneGeometry(CLOTH.w, 0.42), Object.assign(hem.clone(), { side: T.DoubleSide }), 0, y, z).castShadow = false;
+    const hem = flat('#7d1512', 0, 0.85);
+    for (const y of [top - 0.35, 0.28]) for (const z of [0.012, -0.012]) mesh(new T.PlaneGeometry(CLOTH.w, 0.42), hem, 0, y, z, [0, 0, 0], false);
 
     // banana trunks that hold the puppets
     const bark = document.createElement('canvas');
@@ -486,21 +517,20 @@ export class Stage {
     barkMap.wrapS = barkMap.wrapT = T.RepeatWrapping;
     barkMap.repeat.set(1, 4);
     barkMap.rotation = Math.PI / 2;
-    const trunk = new T.MeshPhysicalMaterial({ map: barkMap, bumpMap: barkMap, bumpScale: 2.2, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.45 });
+    const trunk = surface({ map: barkMap, roughness: 0.42, gain: 1 });
     const log = new T.CylinderGeometry(0.52, 0.56, 21, 28, 1);
-    mesh(log, trunk, 0, -0.42, 1.35).rotation.z = Math.PI / 2;
+    mesh(log, trunk, 0, -0.42, 1.35, [0, 0, Math.PI / 2]);
 
     // bronze: gongs at the sides, small kettles in front of the audience
-    const bronze = new T.MeshStandardMaterial({ side: T.DoubleSide, color: '#a8743a', metalness: 1, roughness: 0.3, envMapIntensity: 1.6 });
-    const wood = new T.MeshStandardMaterial({ color: '#4a1a10', roughness: 0.55 });
+    const bronze = flat('#a8743a', 1, 0.3, 1.6);
+    const wood = this.plain;
     const gong = (radius: number) =>
       new T.LatheGeometry([[0, 0.34], [0.12, 0.33], [0.2, 0.24], [0.24, 0.14], [0.55, 0.11], [0.92, 0.08], [1, 0], [0.94, -0.3], [0.9, -0.3]].map(([x, y]) => new T.Vector2(x * radius, y * radius)), 72);
     for (const s of [-1, 1])
       for (const [r, x, y, z] of [[1.45, 10.9, 1.15, -3.1], [0.95, 9.1, 0.35, -5.2]] as const) {
-        const g = mesh(gong(r), bronze, s * x, y, z);
-        g.rotation.set(-Math.PI / 2 + 0.05, 0, s * -0.5);
+        mesh(gong(r), bronze, s * x, y, z, [-Math.PI / 2 + 0.05, 0, s * -0.5]);
         for (const p of [-1, 1]) mesh(new T.CylinderGeometry(0.09, 0.13, 4.3, 12), wood, s * x + p * (r + 0.35), 0.75, z);
-        mesh(new T.CylinderGeometry(0.11, 0.11, r * 2 + 1.3, 12), wood, s * x, 2.85, z).rotation.z = Math.PI / 2;
+        mesh(new T.CylinderGeometry(0.11, 0.11, r * 2 + 1.3, 12), wood, s * x, 2.85, z, [0, 0, Math.PI / 2]);
       }
     const kettle = new T.LatheGeometry([[0, 0.36], [0.07, 0.35], [0.12, 0.25], [0.3, 0.2], [0.42, 0.1], [0.43, -0.12], [0.34, -0.3]].map(([x, y]) => new T.Vector2(x, y)), 40);
     for (let i = 0; i < 14; i++) {
@@ -508,16 +538,14 @@ export class Stage {
       const k = i % 7;
       mesh(kettle, bronze, side * (3.1 + k * 0.98), -0.72, -4.9 - (k % 2) * 0.12);
     }
-    for (const s of [-1, 1]) mesh(new T.BoxGeometry(7.3, 0.34, 1.05), carved(3), s * 6.05, -1.05, -4.95);
+    for (const s of [-1, 1]) mesh(along(new T.BoxGeometry(7.3, 0.34, 1.05), 3), gilded, s * 6.05, -1.05, -4.95);
 
     // the lamp: a bronze bowl on chains
     const bowl = new T.LatheGeometry([[0, -0.46], [0.1, -0.44], [0.14, -0.34], [0.3, -0.24], [0.44, -0.06], [0.47, 0.02], [0.42, 0.03], [0.3, -0.08], [0, -0.12]].map(([x, y]) => new T.Vector2(x, y)), 48);
-    mesh(bowl, bronze, 0, 0, 0, this.lampModel).castShadow = false;
+    mesh(bowl, bronze, 0, 0, 0, [0, 0, 0], false, this.lampModel);
     for (const a of [0.3, 2.4, 4.5]) {
       for (let k = 0; k < 16; k++) {
-        const link = mesh(new T.TorusGeometry(0.045, 0.012, 6, 12), bronze, Math.cos(a) * 0.42 * (1 - k / 17), 0.1 + k * 0.15, Math.sin(a) * 0.42 * (1 - k / 17), this.lampModel);
-        link.rotation.set(0, a + (k % 2) * 1.57, 0);
-        link.castShadow = false;
+        mesh(new T.TorusGeometry(0.045, 0.012, 6, 12), bronze, Math.cos(a) * 0.42 * (1 - k / 17), 0.1 + k * 0.15, Math.sin(a) * 0.42 * (1 - k / 17), [0, a + (k % 2) * 1.57, 0], false, this.lampModel);
       }
     }
     const fire = new T.Mesh(new T.PlaneGeometry(1.15, 1.35), this.flame);
@@ -527,7 +555,14 @@ export class Stage {
 
     // pillars and far lamps of the hall, for depth on both sides
     const pillar = new T.CylinderGeometry(0.34, 0.4, 13, 10);
-    for (const x of [-13.5, 13.5, -9, 9]) for (const z of [-9.5, 9]) mesh(pillar, wood, x * (z > 0 ? 1.1 : 1), 5, z * 1.2).castShadow = false;
+    for (const x of [-13.5, 13.5, -9, 9]) for (const z of [-9.5, 9]) mesh(pillar, wood, x * (z > 0 ? 1.1 : 1), 5, z * 1.2, [0, 0, 0], false);
+    for (const { m, parent, shadow, list } of parts.values()) {
+      const o = new T.Mesh(mergeGeometries(list), m);
+      o.customDepthMaterial = DEPTH;
+      o.castShadow = shadow;
+      o.receiveShadow = true;
+      parent.add(o);
+    }
   }
 
   private motes() {
@@ -552,17 +587,41 @@ export class Stage {
   private onVisible = () => {
     cancelAnimationFrame(this.raf);
     if (!document.hidden) {
-      this.last = 0;
-      this.loop();
+      this.last = this.pace.from = this.pace.n = this.pace.sum = 0;
+      if (this.warmed) this.loop();
     }
   };
 
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now() / 1000;
-    this.frame(this.last ? Math.min(0.05, now - this.last) : 0.016);
+    const gap = now - this.last;
+    if (gap < 1 / this.q.fps - 0.004) return; // fast displays ask more often than the eye needs
+    this.frame(this.last ? Math.min(0.05, gap) : 0.016);
+    if (this.last) this.watch(gap, now);
     this.last = now;
   };
+
+  /** Goes one level down when a second of frames was too slow, and remembers it for the next visit. */
+  private watch(gap: number, now: number) {
+    const p = this.pace;
+    if (!p.from) p.from = now;
+    if (now - p.from < 1.5 || gap > 0.5) return; // the first moments and long pauses say nothing
+    p.sum += gap;
+    if (++p.n < 45) return;
+    const slow = p.sum / p.n > 1.45 / this.q.fps;
+    p.n = p.sum = 0;
+    if (!slow || this.level === LEVELS.length - 1) return;
+    this.q = LEVELS[++this.level];
+    p.from = 0;
+    try {
+      localStorage.setItem(REMEMBER, String(this.level));
+    } catch { /* storage may be closed */ }
+    this.maskTarget.setSize(this.q.mask, this.q.mask / 2);
+    this.cloth.uniforms.uTaps.value = this.q.taps;
+    this.cloth.uniforms.uTexel.value = 0.8 / this.q.mask;
+    this.resize();
+  }
 
   private frame(dt: number) {
     const t = (this.time += dt);
@@ -586,12 +645,12 @@ export class Stage {
     this.glow.intensity = 5 * power;
     this.sky.color.setRGB(0.05 + dawn * 0.42, 0.07 + dawn * 0.3, 0.16 + dawn * 0.28);
     this.sky.intensity = 0.7 + dawn * 1.5;
-    this.scene.environmentIntensity = 0.22 + 0.26 * power + dawn * 0.2;
+    hall.value = 0.22 + 0.26 * power + dawn * 0.2;
     this.flame.uniforms.uTime.value = t * (this.still ? 0.25 : 1);
     this.flame.uniforms.uPower.value = Math.min(1.5, power);
     this.dust.material.uniforms.uTime.value = t * calm;
     this.dust.material.uniforms.uPower.value = power;
-    this.dust.material.uniforms.uScale.value = this.height * this.q.dpr * 0.0022;
+    this.dust.material.uniforms.uScale.value = this.height * this.dpr * 0.0022;
 
     for (const p of this.puppets.values()) p.update(dt, t * (this.still ? 0.3 : 1));
 
@@ -607,17 +666,42 @@ export class Stage {
     this.r.setClearColor(0x000000, 0);
     const bg = this.scene.background;
     this.scene.background = null;
-    this.r.shadowMap.autoUpdate = false;
     this.r.clear();
     this.r.render(this.scene, this.maskCam);
     this.scene.background = bg;
-    this.r.shadowMap.autoUpdate = true;
-    if (this.q.mirror) this.mirror();
+    // from the audience side the shadows on the wood hardly show
+    if (this.count % (near ? 6 : 1) === 0) this.r.shadowMap.needsUpdate = true;
+    if (this.count++ % this.q.mirror === 0) this.mirror();
     this.finish.uniforms.uTime.value = t;
     this.veil = Math.max(0, this.veil - dt * 1.35);
     this.finish.uniforms.uVeil.value = this.veil * this.veil * (3 - 2 * this.veil);
-    this.composer.render(dt);
+    this.r.setRenderTarget(this.picture);
+    this.r.clear();
+    this.r.render(this.scene, this.cam);
+    // glare around the flame: gathered into ever smaller pictures, then spread back
+    this.gather.uniforms.uCut.value = 1.15;
+    this.glare.forEach((to, i) => {
+      const from = i ? this.glare[i - 1] : this.picture;
+      this.gather.uniforms.uFrom.value = from.texture;
+      this.gather.uniforms.uPixel.value.set(1 / from.width, 1 / from.height);
+      this.pass(this.gather, to);
+      this.gather.uniforms.uCut.value = 0;
+    });
+    this.r.autoClear = false;
+    for (let i = this.glare.length - 1; i > 0; i--) {
+      this.spread.uniforms.uFrom.value = this.glare[i].texture;
+      this.spread.uniforms.uPixel.value.set(1 / this.glare[i].width, 1 / this.glare[i].height);
+      this.pass(this.spread, this.glare[i - 1]);
+    }
+    this.r.autoClear = true;
+    this.pass(this.finish, null);
     this.report();
+  }
+
+  private pass(m: T.ShaderMaterial, to: T.WebGLRenderTarget | null) {
+    this.quad.material = m;
+    this.r.setRenderTarget(to);
+    this.quad.render(this.r);
   }
 
   private mirror() {

@@ -105,3 +105,9 @@
     transition: none;
   }
 }
+
+/* A still of the stage stands behind everything until the 3D picture fades in, and stays where a
+   device cannot draw it. */
+#tirai { position: fixed; inset: 0; background: #0b0605 url('/art/tirai-lebar.webp') center / cover no-repeat; }
+@media (max-aspect-ratio: 999/1000) { #tirai { background-image: url('/art/tirai-tinggi.webp'); } }
+.tanpa-panggung.di-meja #tirai { opacity: 0.3; }

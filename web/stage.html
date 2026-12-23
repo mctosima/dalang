@@ -9,5 +9,5 @@ s.setView(q.get('view') ?? 'opening', q.get('focus') ?? '');
 s.setSeats(Array.from({ length: n }, (_, i) => ({ id: 'p' + i, puppet: (i * 5 + off) % 12, front: front.includes(i), fallen: q.get('fallen') === String(i) })));
 s.setNight(+(q.get('b') ?? 0), +(q.get('d') ?? 0));
 s.setTitle('DALANG');
-window.stage = s;
+s.ready.then(() => { window.stage = s; });
 </script>

@@ -97,12 +97,13 @@ void main(){
 }`;
 
 export const finishFragment = /* glsl */ `
-uniform sampler2D tDiffuse; uniform float uTime, uVeil, uVignette; uniform vec2 uView; varying vec2 vUv;
+uniform sampler2D tDiffuse, uGlare; uniform float uTime, uVeil, uVignette; uniform vec2 uView; varying vec2 vUv;
 ${NOISE}
 vec3 filmic(vec3 x){ x *= .82; return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
 void main(){
   vec2 c = vUv - .5; float r = dot(c, c);
   vec3 col = vec3(texture2D(tDiffuse, vUv + c * r * .006).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - c * r * .006).b);
+  col += texture2D(uGlare, vUv).rgb * .085;
   col *= 1. - uVignette * smoothstep(.12, .62, r * 1.5);
   col = filmic(col);
   col = pow(col, vec3(1. / 2.2));
@@ -110,3 +111,17 @@ void main(){
   col = mix(col, vec3(1., .88, .66), uVeil);
   gl_FragColor = vec4(col, 1.);
 }`;
+
+export const screenVertex = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
+
+/** Half the size, four soft samples; the first time only what is brighter than uCut. */
+export const gatherFragment = /* glsl */ `
+uniform sampler2D uFrom; uniform vec2 uPixel; uniform float uCut; varying vec2 vUv;
+vec3 at(vec2 o){ vec3 c = min(texture2D(uFrom, vUv + o * uPixel).rgb, vec3(24.)); float l = max(c.r, max(c.g, c.b)); return c * max(0., l - uCut) / max(l, .0001); }
+void main(){ gl_FragColor = vec4((at(vec2(-1.)) + at(vec2(1., -1.)) + at(vec2(-1., 1.)) + at(vec2(1.))) * .25, 1.); }`;
+
+/** Added onto the next larger picture through a small tent. */
+export const spreadFragment = /* glsl */ `
+uniform sampler2D uFrom; uniform vec2 uPixel; varying vec2 vUv;
+vec3 at(float x, float y){ return texture2D(uFrom, vUv + vec2(x, y) * uPixel).rgb; }
+void main(){ gl_FragColor = vec4((at(-1., -1.) + at(1., -1.) + at(-1., 1.) + at(1., 1.) + 2. * (at(0., -1.) + at(0., 1.) + at(-1., 0.) + at(1., 0.)) + 4. * at(0., 0.)) / 16. * .8, 1.); }`;

@@ -51,16 +51,18 @@ export function SceneCanvas() {
     const canvas = ref.current!;
     const set = (s: typeof state) => {
       state = s;
+      document.documentElement.classList.toggle('tanpa-panggung', s === 'none');
       subs.forEach((f) => f());
     };
     import('../stage/stage')
-      .then(({ Stage }) => {
+      .then(async ({ Stage }) => {
         if (gone) return;
         stage = new Stage(canvas);
         stage.onFrame = onFrame;
         stage.setTitle('DALANG');
         apply();
-        set('ready');
+        await stage.ready;
+        if (!gone) set('ready');
       })
       .catch((e) => {
         // a new version was published while this page was loading: start over, once

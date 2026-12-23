@@ -7,6 +7,8 @@ import type { TableState } from './types';
 // the server, because a direct connection would show strangers each other's IP address.
 
 interface Peer {
+  /** restarts of a failed direct connection */
+  tries: number;
   pc?: RTCPeerConnection;
   el?: HTMLAudioElement;
   meter?: AnalyserNode;
@@ -145,7 +147,7 @@ export class Voice {
   }
 
   private meet(id: string, s: TableState): Peer {
-    const p: Peer = { relay: s.public || !('RTCPeerConnection' in window), timer: 0, ice: [], at: 0, n: 0 };
+    const p: Peer = { relay: s.public || !('RTCPeerConnection' in window), tries: 0, timer: 0, ice: [], at: 0, n: 0 };
     this.peers.set(id, p);
     if (p.relay) return p;
     const pc = (p.pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }] }));
@@ -173,7 +175,8 @@ export class Voice {
       if (pc.connectionState === 'connected') settle();
       if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
         settle();
-        if (pc.connectionState === 'failed' && s.you < id) void this.offer(id, p, true);
+        // look for a direct way again a few times, ever later; until then the server carries the voice
+        if (pc.connectionState === 'failed' && s.you < id && p.tries < 3) window.setTimeout(() => this.peers.get(id) === p && pc.connectionState === 'failed' && void this.offer(id, p, true), 3000 * 4 ** p.tries++);
       }
     };
     if (s.you < id) void this.offer(id, p);

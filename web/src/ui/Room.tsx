@@ -25,6 +25,10 @@ export function useWide(): boolean {
 export function Room({ code, go }: { code: string; go: (p: string) => void }) {
   const [link, setLink] = useState<{ table: Table; voice: Voice } | null>(null);
   useEffect(() => {
+    document.documentElement.classList.add('di-meja');
+    return () => document.documentElement.classList.remove('di-meja');
+  }, []);
+  useEffect(() => {
     const table = new Table(code);
     const voice = new Voice(table);
     const off = [

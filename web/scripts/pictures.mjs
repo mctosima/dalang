@@ -1,9 +1,13 @@
-// Icons and the link preview, made from the game's own art and stage:  node scripts/pictures.mjs
+// Icons, the link preview and the still picture shown until the stage is ready, made from the game's
+// own art and stage:  node scripts/pictures.mjs
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { findChromium } from './chromium.mjs';
 
-const server = await createServer({ configFile: false, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
+const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch({ executablePath: findChromium(), args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -17,7 +21,23 @@ for (const size of [180, 192, 512]) {
 }
 await page.setViewportSize({ width: 1200, height: 630 });
 await page.goto(base + 'stage.html?view=opening&n=6&off=1');
-await page.waitForTimeout(4500);
+await page.waitForFunction(() => window.stage);
+await page.waitForTimeout(3500);
 await page.screenshot({ path: 'public/pratinjau.jpg', type: 'jpeg', quality: 86 });
+// the still: the real front page without its text, once for wide and once for tall windows
+for (const [name, viewport, deviceScaleFactor] of [['lebar', { width: 1600, height: 900 }, 1], ['tinggi', { width: 390, height: 844 }, 2]]) {
+  const p = await browser.newPage({ viewport, deviceScaleFactor });
+  await p.route('**/api/config', (r) => r.fulfill({ json: { googleClientId: 'x', devLogin: false, ai: true } }));
+  await p.route('**/api/me', (r) => r.fulfill({ status: 401, json: {} }));
+  await p.route('**/api/stats', (r) => r.fulfill({ json: {} }));
+  await p.addInitScript(() => localStorage.setItem('dalang-gambar', '0'));
+  await p.goto(base);
+  await p.addStyleTag({ content: 'main,#tirai{visibility:hidden!important}' });
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('canvas')).opacity === '1');
+  await p.waitForTimeout(3000);
+  const png = join(tmpdir(), `dalang-${name}.png`);
+  await p.screenshot({ path: png });
+  execFileSync('cwebp', ['-quiet', '-q', '72', '-m', '6', png, '-o', `public/art/tirai-${name}.webp`]);
+}
 await browser.close();
 await server.close();

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { maskFragment, maskVertex } from './glsl';
+import { cutDepth, DEPTH, flat, surface } from './material';
 
 const U = 0.0021; // world units per drawing unit; a figure is about three units tall
 const ATLAS = { w: 1200, h: 1500 };
@@ -28,7 +29,7 @@ const skins = new Map<string, Skin>();
 
 function texture(url: string, color: boolean): T.Texture {
   const t = loader.load(url);
-  t.anisotropy = 8;
+  t.anisotropy = 4;
   t.flipY = false;
   if (color) t.colorSpace = T.SRGBColorSpace;
   return t;
@@ -39,23 +40,12 @@ export function skin(puppet: number, fine: boolean): Skin {
   let s = skins.get(key);
   if (s) return s;
   const map = texture(`/art/p${puppet}${fine ? '' : '-s'}.webp`, true);
-  const surface = texture(`/art/p${puppet}${fine ? '-n' : '-sn'}.webp`, false);
-  const lit = new T.MeshStandardMaterial({
-    map, normalMap: surface, metalnessMap: surface, metalness: 1, roughness: 0.46, alphaTest: 0.5,
-    alphaToCoverage: true, side: T.DoubleSide, envMapIntensity: 1.1, normalScale: new T.Vector2(2.4, 2.4),
-  });
-  lit.onBeforeCompile = (sh) => {
-    // the surface texture keeps x and y of the normal and uses blue for metal
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <normal_fragment_maps>', T.ShaderChunk.normal_fragment_maps.replace(
-        'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
-        'vec3 mapN = vec3( texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0, 0.0 ); mapN.z = sqrt( max( 0.05, 1.0 - dot( mapN.xy, mapN.xy ) ) );'))
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.62, 0.3, texture2D( metalnessMap, vMetalnessMapUv ).b );');
-  };
+  const slope = texture(`/art/p${puppet}${fine ? '-n' : '-sn'}.webp`, false);
+  const lit = surface({ map, normal: slope, relief: 2.4, roughness: 0.62, gain: 1.1 });
   const mask = new T.ShaderMaterial({
     vertexShader: maskVertex, fragmentShader: maskFragment, side: T.DoubleSide, uniforms: { map: { value: map }, uSolid: { value: 0 } },
   });
-  const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map, alphaTest: 0.5, side: T.DoubleSide });
+  const depth = cutDepth(map);
   s = { lit, mask, depth };
   skins.set(key, s);
   return s;
@@ -82,8 +72,8 @@ const GEO = {
   held: piece(930, 990, 270, 480, 130, 60, 0.012),
 };
 
-const horn = new T.MeshPhysicalMaterial({ color: '#c98a45', roughness: 0.22, clearcoat: 0.8, clearcoatRoughness: 0.15, emissive: '#3a1a06', emissiveIntensity: 0.5 });
-const hornMask = new T.ShaderMaterial({ vertexShader: maskVertex, fragmentShader: maskFragment, uniforms: { map: { value: null }, uSolid: { value: 1 } } });
+const horn = flat('#c98a45', 0, 0.24, 1.4, '#1d0d03');
+const hornMask = new T.ShaderMaterial({ side: T.DoubleSide, vertexShader: maskVertex, fragmentShader: maskFragment, uniforms: { map: { value: null }, uSolid: { value: 1 } } });
 const curve = (pts: [number, number][]) => new T.CatmullRomCurve3(pts.map(([x, y]) => new T.Vector3((x - 440) * U, (1500 - y) * U, -0.035)));
 const ROD = new T.TubeGeometry(curve([[454, 380], [436, 560], [452, 760], [434, 960], [450, 1160], [440, 1380], [440, 1760]]), 60, 0.02, 8);
 const HAND_ROD = new T.CylinderGeometry(0.012, 0.009, 1.75, 6);
@@ -131,6 +121,7 @@ export class Puppet3D {
     };
     const rod = (geo: T.BufferGeometry, parent: T.Object3D) => {
       const m = new T.Mesh(geo, horn);
+      m.customDepthMaterial = DEPTH;
       m.castShadow = true;
       const q = new T.Mesh(geo, hornMask);
       q.layers.set(1);

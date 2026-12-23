@@ -60,6 +60,8 @@ tentang siapa yang berbohong.
   model bahasa.
 - **Rahasia tetap rahasia.** Server hanya mengirim yang boleh dilihat tiap pemain. Membuka alat pengembang
   di peramban tidak membocorkan peran siapa pun.
+- **Ringan dibuka.** Gambar panggung langsung tampil, lalu versi 3D-nya menyusul. Mutu gambar turun sendiri
+  bila perangkat kewalahan.
 - **Bisa dari ponsel**, tetap bisa dimainkan tanpa WebGL, dan menghormati setelan "kurangi gerakan".
 - **Semua gambar dan suara gamelan dibuat oleh kode.** Tidak ada aset yang diunduh dari tempat lain selain
   huruf dan ikon antarmuka.
