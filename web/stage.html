@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="/node_modules/@fontsource/sirin-stencil/400.css"><style>html,body{margin:0;height:100%;background:#000}canvas{width:100vw;height:100vh;display:block}</style><canvas id="c"></canvas>
+<script type="module">
+import { Stage } from '/src/stage/stage.ts';
+const q = new URLSearchParams(location.search);
+const s = new Stage(document.getElementById('c'));
+const n = +(q.get('n') ?? 5), front = (q.get('front') ?? '').split(',').filter(Boolean).map(Number);
+const off = +(q.get('off') ?? 0);
+s.setView(q.get('view') ?? 'opening', q.get('focus') ?? '');
+s.setSeats(Array.from({ length: n }, (_, i) => ({ id: 'p' + i, puppet: (i * 5 + off) % 12, front: front.includes(i), fallen: q.get('fallen') === String(i) })));
+s.setNight(+(q.get('b') ?? 0), +(q.get('d') ?? 0));
+s.setTitle('DALANG');
+window.stage = s;
+</script>

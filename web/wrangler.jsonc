@@ -1,0 +1,12 @@
+// Static files only: there is no Worker script, and Cloudflare does not count or bill requests for
+// static assets. To run your own copy, change the pattern here and the two addresses in
+// .env.production.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dalang",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+  "routes": [{ "pattern": "dalang.mctm.web.id", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

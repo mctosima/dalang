@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+*.sqlite*
+deploy/local.sh
+.env.local
+.wrangler/
+__pycache__/
+backend/dalang

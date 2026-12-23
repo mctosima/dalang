@@ -1,0 +1,107 @@
+@import 'tailwindcss';
+@import '@fontsource/sirin-stencil/latin-400.css';
+@import '@fontsource/alegreya-sans/latin-400.css';
+@import '@fontsource/alegreya-sans/latin-500.css';
+@import '@fontsource/alegreya-sans/latin-700.css';
+
+/* Colours come from the stage: burnt wood, bone, oil flame, lacquer red. */
+@theme {
+  --color-malam: #0b0605;
+  --color-kayu: #1b100b;
+  --color-papan: #2a1911;
+  --color-garis: #56382a;
+  --color-tepi: #94704f;
+  --color-tulang: #f7ead0;
+  --color-abu: #cdb494;
+  --color-api: #f2a93b;
+  --color-merah: #f0725a;
+  --font-judul: 'Sirin Stencil', Georgia, serif;
+  --font-teks: 'Alegreya Sans', 'Gill Sans', Calibri, sans-serif;
+  --radius-kulit: 5px;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-malam);
+    color: var(--color-tulang);
+    font-family: var(--font-teks);
+    font-size: 17px;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    overscroll-behavior: none;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-judul);
+    font-weight: 400;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  button, a, input, [role='button'] {
+    touch-action: manipulation;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-api);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-api);
+    color: var(--color-malam);
+  }
+  * {
+    scrollbar-color: var(--color-garis) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+@utility aman-bawah {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+@utility aman-atas {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+@utility aman-sisi {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+/* A card turns over once when it is revealed. */
+.balik {
+  transform-style: preserve-3d;
+  transition: transform 450ms ease-out;
+}
+.balik > * {
+  backface-visibility: hidden;
+}
+.balik[data-terbuka='false'] {
+  transform: rotateY(180deg);
+}
+.muncul {
+  animation: muncul 200ms ease-out;
+}
+@keyframes muncul {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.jatuh {
+  animation: jatuh 520ms ease-out;
+}
+@keyframes jatuh {
+  from {
+    opacity: 0;
+    transform: translateY(-40px) rotate(-5deg) scale(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .balik, .muncul, .jatuh {
+    animation: none;
+    transition: none;
+  }
+}
