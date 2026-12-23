@@ -7,3 +7,4 @@ ENV_FILE=$HOME/.config/dalang/container.env   # chmod 600, see backend/.env.exam
 
 # Runs its argument as root on the server.
 remote_sudo() { ssh "$SSH_HOST" "sudo bash -c $(printf '%q' "$1")"; }
+# TUNNEL_RELOAD='./my-connector-swap.sh'      # optional, see tunnel-route.sh
